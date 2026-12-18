@@ -48,9 +48,13 @@ Lyrics, in order of preference:
 Everyone loads songs from the site, so add songs before you publish, and republish
 after adding more. Only add songs you have the right to use.
 
-The two bundled songs, *Bahay Kubo* and *Sitsiritsit*, are traditional Filipino folk
-songs. Their melodies are written in `tools/make-songs.mjs` as simple note lists (for
-example `C5:1 D5:.5`); edit a line and run `npm run songs` to rebuild them.
+The bundled songs are all public domain: Christmas carols (Jingle Bells, Silent Night,
+Joy to the World, Deck the Halls, We Wish You a Merry Christmas), classics (Happy Birthday,
+Twinkle Twinkle, Amazing Grace, Oh! Susanna, Auld Lang Syne) and two Filipino folk songs
+(Bahay Kubo, Sitsiritsit). Their melodies and lyrics live in `tools/songbook.mjs` as simple
+note lists (for example `C5:1 D5:.5`, with `+` to hold one syllable over two notes). The
+Filipino folk tunes were written by ear, so check them. Edit a line and run `npm run songs`
+to rebuild; `npm test` checks every line has one note per syllable.
 
 ## Good to know
 
