@@ -34,19 +34,20 @@ export class Player {
 
   setVolume(v) { this.out.gain.value = v; }
 
-  async load(midi) {
-    this.stop();
-    this.notes = [...midi.notes].sort((a, b) => a.timeMs - b.timeMs);
-    if (!this.waf) return;
+  /** Load the instruments a song needs without touching what is playing now. */
+  async prepare(midi) {
+    const notes = [...midi.notes].sort((a, b) => a.timeMs - b.timeMs);
+    const prepared = { notes };
+    if (!this.waf) return prepared;
     const loader = this.waf.loader;
     const wanted = new Map();
-    for (const n of this.notes) {
+    for (const n of notes) {
       const key = n.ch === 9 ? 'd' + n.note : 'p' + n.program;
       if (wanted.has(key) || this.presets.has(key)) continue;
       const info = n.ch === 9 ? loader.drumInfo(loader.findDrum(n.note)) : loader.instrumentInfo(loader.findInstrument(n.program));
       wanted.set(key, info);
     }
-    if (!wanted.size) return;
+    if (!wanted.size) return prepared;
     // Load each instrument script ourselves so a failed download falls back to the synth
     // straight away instead of waiting for a timeout.
     const loadOne = info => new Promise(resolve => {
@@ -65,6 +66,13 @@ export class Player {
       this.waf.adjustPreset(this.ctx, preset); // decodes the samples
       this.presets.set(key, preset);
     }
+    return prepared;
+  }
+
+  /** Switch to a prepared song (stops the current one). */
+  use(prepared) {
+    this.stop();
+    this.notes = prepared.notes;
   }
 
   /** Start (or seek) playback so that `fromMs` of the song is playing right now. */

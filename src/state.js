@@ -44,6 +44,8 @@ export function reduce(room, action, now) {
     case 'skip': {
       if (!room.current) return room;
       if (action.by !== room.current.singerId && action.by !== room.hostId) return room;
+      // A skip names the turn it was meant for; ignore it once that turn is over.
+      if (action.startedAt != null && action.startedAt !== room.current.startedAt) return room;
       return startNext(room, now);
     }
     default:

@@ -24,6 +24,8 @@ const app = {
   voice: null,
   loaded: null, // { key, songId, lines, durationMs }
   loadingKey: null,
+  pending: null, // { key, durationMs } once the song file is read
+  waitingMic: false,
   error: null,
   score: null,
   scoreUntil: 0,
@@ -176,6 +178,7 @@ async function syncTurn() {
     app.player.stop();
     app.loaded = null;
     app.error = null;
+    app.waitingMic = false;
     app.loadingKey = null; // a song still loading must not start playing after its turn ended
     return;
   }
@@ -185,32 +188,44 @@ async function syncTurn() {
   app.player.stop();
   app.loaded = null;
   app.error = null;
+  app.waitingMic = false;
   app.loadingKey = key;
+  app.pending = null;
+  const stale = () => app.loadingKey !== key; // the turn changed while we were waiting
 
-  if (mine) {
-    const r = await app.voice.ensureMic();
-    if (r === 'denied') {
-      status("Your mic is blocked, so we skipped your turn. Allow the microphone in your browser's address bar and pick a song again.");
-      sendAction({ type: 'skip' });
-      app.loadingKey = null;
-      return;
-    }
-    app.voice.setSinging(wantsMic(app.room, app.myId));
-  }
-
-  const song = app.songsById.get(cur.songId);
   try {
+    const song = app.songsById.get(cur.songId);
     if (!song) throw new Error("This song isn't in your songbook");
     const data = await loadSong(song);
-    await app.player.load(data.midi);
-    if (app.loadingKey !== key) return; // the turn changed while loading
+    if (stale()) return;
+    app.pending = { key, durationMs: data.durationMs };
+    if (app.role === 'host') scheduleEnd(); // the room moves on even if nobody here can play it
+
+    if (mine) {
+      app.waitingMic = true;
+      renderPanel();
+      const r = await app.voice.ensureMic();
+      app.waitingMic = false;
+      if (stale()) return;
+      if (r === 'denied') {
+        status("Your mic is blocked, so we skipped your turn. Allow the microphone (the icon in the address bar), then pick a song again.");
+        sendAction({ type: 'skip', startedAt: cur.startedAt });
+        return;
+      }
+      app.voice.setSinging(wantsMic(app.room, app.myId));
+      renderPanel();
+    }
+
+    const prepared = await app.player.prepare(data.midi);
+    if (stale()) return;
+    app.player.use(prepared);
     app.loaded = { key, songId: cur.songId, lines: data.lines, durationMs: data.durationMs };
     app.player.playFrom(elapsedMs(cur.startedAt, Date.now(), app.offset));
-    if (app.role === 'host') scheduleEnd();
   } catch (err) {
-    if (app.loadingKey !== key) return;
+    if (stale()) return;
     app.error = err.message;
     status(err.message);
+    if (app.role === 'host') scheduleEnd();
   } finally {
     if (app.loadingKey === key) app.loadingKey = null;
   }
@@ -221,7 +236,8 @@ function scheduleEnd() {
   clearTimeout(app.endTimer);
   const cur = app.room?.current;
   if (!cur) return;
-  const dur = app.loaded && app.loaded.key === cur.songId + '@' + cur.startedAt ? app.loaded.durationMs : null;
+  const key = cur.songId + '@' + cur.startedAt;
+  const dur = app.loaded?.key === key ? app.loaded.durationMs : app.pending?.key === key ? app.pending.durationMs : null;
   // If the host can't load the song, don't hang the room: give it 10 seconds, then move on.
   const remaining = dur != null ? dur + 1500 - (Date.now() - cur.startedAt) : app.error ? 10000 : null;
   if (remaining == null) return;
@@ -295,11 +311,13 @@ function renderPanel() {
 
   const mine = wantsMic(room, app.myId);
   $('micBox').hidden = !(mine || (app.role === 'host' && room?.current));
-  $('micText').textContent = mine ? "You're up. Sing!" : `${name(room?.current?.singerId)} is singing.`;
+  $('micText').textContent = mine
+    ? (app.waitingMic ? 'Allow the microphone to start singing.' : "You're up. Sing!")
+    : `${name(room?.current?.singerId)} is singing.`;
   $('skip').textContent = mine ? 'End my turn' : 'Skip this song';
 }
 
-$('skip').onclick = () => sendAction({ type: 'skip' });
+$('skip').onclick = () => app.room?.current && sendAction({ type: 'skip', startedAt: app.room.current.startedAt });
 $('invite').onclick = async () => {
   const link = location.origin + location.pathname + location.search + '#room=' + (app.role === 'host' ? app.myId : joining);
   try {
@@ -339,6 +357,7 @@ function frame(t) {
     levels,
     score: app.score && !loaded ? app.score : app.score && (loaded && app.player.positionMs() < 3000) ? app.score : null,
     loading: !!cur && !loaded && !app.error,
+    loadingText: app.waitingMic ? 'Allow your microphone to start' : 'Loading the song…',
     error: app.error,
     t,
   });

@@ -84,3 +84,12 @@ test('enqueue from an unknown user is ignored', () => {
   const r = reduce(base(), { type: 'enqueue', songId: 's1', by: 'ghost' }, 1);
   assert.equal(r.current, null);
 });
+
+test('skip for a turn that already ended is ignored (double-click does not skip two songs)', () => {
+  let r = reduce(base(), { type: 'enqueue', songId: 's1', by: 'a' }, 100);
+  r = reduce(r, { type: 'enqueue', songId: 's2', by: 'b' }, 100);
+  r = reduce(r, { type: 'skip', by: 'host', startedAt: 100 }, 200);
+  assert.equal(r.current.songId, 's2');
+  r = reduce(r, { type: 'skip', by: 'host', startedAt: 100 }, 210); // second click, same old turn
+  assert.equal(r.current.songId, 's2');
+});

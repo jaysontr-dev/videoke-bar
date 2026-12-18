@@ -28,7 +28,6 @@ export class Voice {
     this.calls = new Map(); // peerId -> MediaConnection
     this.remote = new Map(); // peerId -> {audio, source, gain}
     this.micTrack = null;
-    this.micDenied = false;
     this.singing = false;
     this.silent = ctx.createMediaStreamDestination().stream;
 
@@ -101,10 +100,9 @@ export class Voice {
     this.stopRemote(id);
   }
 
-  /** Ask for the mic once. Returns 'ok' or 'denied'. */
+  /** Ask for the mic (again, if it was refused before). Returns 'ok' or 'denied'. */
   async ensureMic() {
     if (this.micTrack) return 'ok';
-    if (this.micDenied) return 'denied';
     try {
       const s = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -120,8 +118,7 @@ export class Voice {
       }
       return 'ok';
     } catch {
-      this.micDenied = true;
-      return 'denied';
+      return 'denied'; // asked again next turn, in case they allowed it meanwhile
     }
   }
 

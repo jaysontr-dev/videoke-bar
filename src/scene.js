@@ -231,7 +231,7 @@ export class Scene {
         g.textAlign = 'center';
         g.font = `600 24px ${FONT}`;
         g.fillStyle = '#ffffff';
-        g.fillText('Loading instruments…', x + w / 2, y + h / 2 + 20);
+        g.fillText(state.loadingText || 'Loading the song…', x + w / 2, y + h / 2 + 20);
       } else if (state.error) {
         g.textAlign = 'center';
         g.font = `600 22px ${FONT}`;
