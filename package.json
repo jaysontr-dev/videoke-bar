@@ -1,0 +1,11 @@
+{
+  "name": "karaoke-bar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "songs": "node tools/make-songs.mjs",
+    "start": "npx --yes serve ."
+  }
+}
