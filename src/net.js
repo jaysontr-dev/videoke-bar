@@ -15,6 +15,7 @@ export function createHost(transport, profile, { now = Date.now } = {}) {
   const myId = transport.id;
   let room = reduce(createRoom(myId), { type: 'join', id: myId, name: profile.name, color: profile.color }, now());
   const conns = new Map();
+  const lastSeen = new Map();
   const changed = emitter();
   let closed = false;
 
@@ -33,9 +34,19 @@ export function createHost(transport, profile, { now = Date.now } = {}) {
   transport.onConnection(conn => {
     if (closed) return conn.close();
     const id = conn.peer;
+    const drop = () => {
+      if (!conns.has(id)) return;
+      conns.delete(id);
+      lastSeen.delete(id);
+      apply({ type: 'leave', id });
+    };
     conn.onMessage(msg => {
       if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'hello') {
+      lastSeen.set(id, now());
+      if (msg.type === 'bye') {
+        drop();
+        conn.close();
+      } else if (msg.type === 'hello') {
         conns.set(id, conn);
         apply({ type: 'join', id, name: msg.name, color: msg.color });
         conn.send({ type: 'room', room, now: now() }); // always send state, even if nothing changed
@@ -43,11 +54,8 @@ export function createHost(transport, profile, { now = Date.now } = {}) {
         apply({ ...msg.action, by: id });
       }
     });
-    conn.onClose(() => {
-      if (!conns.has(id)) return;
-      conns.delete(id);
-      apply({ type: 'leave', id });
-    });
+    conn.onClose(drop);
+    conn._drop = drop;
   });
 
   return {
@@ -55,6 +63,11 @@ export function createHost(transport, profile, { now = Date.now } = {}) {
     get room() { return room; },
     onRoom: changed.on,
     dispatch: action => apply({ ...action, by: myId }),
+    /** Remove guests we haven't heard from (crashed tab, lost network). Call every few seconds. */
+    checkAlive(timeoutMs = 15000) {
+      const t = now();
+      for (const [id, c] of [...conns]) if (t - (lastSeen.get(id) ?? 0) > timeoutMs) { c._drop(); c.close(); }
+    },
     close() {
       closed = true;
       for (const c of conns.values()) { c.send({ type: 'closed' }); c.close(); }
@@ -83,7 +96,13 @@ export function createGuest(transport, hostId, profile, { now = Date.now } = {})
     onRoom: roomEv.on,
     onClosed: closedEv.on,
     send: action => conn.send({ type: 'action', action }),
-    leave() { done = true; conn.close(); },
+    /** Keep-alive; call every few seconds. */
+    ping: () => conn.send({ type: 'ping' }),
+    leave(opts = {}) {
+      done = true;
+      conn.send({ type: 'bye' });
+      conn.close(opts.silentClose ? { silent: true } : undefined);
+    },
   };
 }
 
@@ -95,7 +114,7 @@ export function peerJsTransport(peer) {
     onOpen: f => (c.open ? f() : c.on('open', f)),
     onMessage: f => c.on('data', f),
     onClose: f => { c.on('close', f); c.on('error', f); },
-    close: () => c.close(),
+    close: () => c.close({ flush: true }),
   });
   return {
     id: peer.id,

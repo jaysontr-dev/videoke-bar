@@ -18,7 +18,7 @@ function fakeNetwork() {
       onOpen(f) { isOpen ? f() : h.open.push(f); },
       onMessage(f) { h.msg.push(f); },
       onClose(f) { h.close.push(f); },
-      close() { if (closed) return; this._closed(); other._closed(); },
+      close(opts) { if (closed) return; this._closed(); if (!(opts && opts.silent)) other._closed(); },
       owner,
     };
   }
@@ -138,4 +138,25 @@ test('host onRoom listener fires on every change', async () => {
   mk('A', 'Ana');
   host.dispatch({ type: 'enqueue', songId: 's1' }); await flush();
   assert.equal(n, 2);
+});
+
+test('guest leave() tells the host right away, so a singer who closes the tab is removed', async () => {
+  const { host, mk } = setup();
+  const a = mk('A', 'Ana'); await flush();
+  a.g.send({ type: 'enqueue', songId: 's1' }); await flush();
+  // Simulate a transport whose close is NOT noticed by the other side (like a closing tab).
+  a.g.leave({ silentClose: true }); await flush();
+  assert.ok(!host.room.users.find(u => u.id === 'A'));
+  assert.equal(host.room.current, null);
+});
+
+test('host drops a guest that has been silent longer than the timeout', async () => {
+  const { host, mk, tick } = setup();
+  const a = mk('A', 'Ana'); await flush();
+  const b = mk('B', 'Ben'); await flush();
+  tick(10000);
+  b.g.ping(); await flush();
+  tick(6000); // A silent 16s, B silent 6s
+  host.checkAlive(15000); await flush();
+  assert.deepEqual(host.room.users.map(u => u.id), ['H', 'B']);
 });

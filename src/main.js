@@ -101,7 +101,10 @@ async function start(profile) {
         resolve();
       });
     });
+    const ping = setInterval(() => app.guest.ping(), 4000);
+    window.addEventListener('beforeunload', () => app.guest.leave());
     app.guest.onClosed(reason => {
+      clearInterval(ping);
       app.player.stop();
       app.voice.setSinging(false);
       app.room = null;
@@ -118,6 +121,7 @@ async function start(profile) {
     $('invite').hidden = false;
     status('Your room is open. Copy the invite link and send it to your friends.');
     window.addEventListener('beforeunload', () => app.host.close());
+    setInterval(() => app.host.checkAlive(15000), 5000);
   }
   $('invite').hidden = false;
 }
@@ -172,6 +176,7 @@ async function syncTurn() {
     app.player.stop();
     app.loaded = null;
     app.error = null;
+    app.loadingKey = null; // a song still loading must not start playing after its turn ended
     return;
   }
   const key = cur.songId + '@' + cur.startedAt;
