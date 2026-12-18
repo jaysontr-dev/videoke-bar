@@ -45,14 +45,26 @@ export class Player {
       if (wanted.has(key) || this.presets.has(key)) continue;
       const info = n.ch === 9 ? loader.drumInfo(loader.findDrum(n.note)) : loader.instrumentInfo(loader.findInstrument(n.program));
       wanted.set(key, info);
-      loader.startLoad(this.ctx, info.url, info.variable);
     }
     if (!wanted.size) return;
-    await new Promise(resolve => {
-      const timeout = setTimeout(resolve, LOAD_TIMEOUT_MS); // missing instruments fall back to the synth
-      loader.waitLoad(() => { clearTimeout(timeout); resolve(); });
+    // Load each instrument script ourselves so a failed download falls back to the synth
+    // straight away instead of waiting for a timeout.
+    const loadOne = info => new Promise(resolve => {
+      if (window[info.variable]) return resolve(true);
+      const s = document.createElement('script');
+      s.src = info.url;
+      s.onload = () => resolve(!!window[info.variable]);
+      s.onerror = () => resolve(false);
+      document.head.append(s);
     });
-    for (const [key, info] of wanted) if (window[info.variable]) this.presets.set(key, window[info.variable]);
+    const all = Promise.all([...wanted.values()].map(loadOne));
+    await Promise.race([all, new Promise(r => setTimeout(r, LOAD_TIMEOUT_MS))]);
+    for (const [key, info] of wanted) {
+      const preset = window[info.variable];
+      if (!preset) continue;
+      this.waf.adjustPreset(this.ctx, preset); // decodes the samples
+      this.presets.set(key, preset);
+    }
   }
 
   /** Start (or seek) playback so that `fromMs` of the song is playing right now. */
